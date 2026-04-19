@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Crude Oil Predictor — TimesFM 2.5</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:       #0a0e1a;
+    --surface:  #111827;
+    --surface2: #1a2235;
+    --border:   #1e2d45;
+    --accent:   #f59e0b;
+    --accent2:  #3b82f6;
+    --green:    #10b981;
+    --red:      #ef4444;
+    --text:     #e2e8f0;
+    --muted:    #64748b;
+    --font-mono: 'Space Mono', monospace;
+    --font-body: 'DM Sans', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo { font-family: var(--font-mono); font-size: 1.1rem; color: var(--accent); }
+  .logo span { color: var(--text); }
+  .badge {
+    font-size: 0.7rem; font-family: var(--font-mono);
+    background: rgba(245,158,11,0.15); color: var(--accent);
+    border: 1px solid rgba(245,158,11,0.3);
+    padding: 3px 10px; border-radius: 20px;
+  }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green); margin-left: auto;
+    box-shadow: 0 0 8px var(--green);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* ── Layout ── */
+  .main { display: grid; grid-template-columns: 1fr 400px; gap: 0; height: calc(100vh - 57px); }
+  .charts-panel { overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+  .chat-panel {
+    background: linear-gradient(180deg, #0d1525 0%, #0a0e1a 100%);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* ── Metric cards ── */
+  .metrics-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .metric-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
+  .metric-value { font-family: var(--font-mono); font-size: 1.25rem; color: var(--accent); }
+  .metric-sub   { font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
+
+  /* ── Chart cards ── */
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .chart-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .chart-title { font-family: var(--font-mono); font-size: 0.85rem; color: var(--text); }
+  .chart-subtitle { font-size: 0.72rem; color: var(--muted); }
+  .chart-wrap { position: relative; height: 240px; }
+  .chart-wrap.tall { height: 280px; }
+
+  /* ── Controls ── */
+  .controls { display: flex; gap: 8px; }
+  .btn {
+    font-family: var(--font-mono); font-size: 0.72rem;
+    padding: 5px 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface2); color: var(--muted);
+    transition: all 0.15s;
+  }
+  .btn:hover, .btn.active {
+    background: rgba(245,158,11,0.15);
+    border-color: var(--accent); color: var(--accent);
+  }
+  .btn-run {
+    padding: 6px 16px;
+    background: rgba(245,158,11,0.2);
+    border-color: var(--accent); color: var(--accent);
+  }
+  .btn-run:hover { background: rgba(245,158,11,0.35); }
+
+  /* ── Loading ── */
+  .loading-overlay {
+    position: fixed; inset: 0;
+    background: rgba(10,14,26,0.9);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 999;
+    backdrop-filter: blur(4px);
+  }
+  .spinner {
+    width: 48px; height: 48px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin-bottom: 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { font-family: var(--font-mono); font-size: 0.85rem; color: var(--accent); }
+  .loading-sub  { font-size: 0.75rem; color: var(--muted); margin-top: 6px; }
+
+/* ══════════════════════════════════════
+     CHAT PANEL — CLEAN REDESIGN
+  ══════════════════════════════════════ */
+
+  .chat-panel {
+    background: #0d1117;
+    border-left: 1px solid #1e2d45;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Header */
+  .chat-header { padding: 0; border-bottom: 1px solid #1e2d45; background: #111827; flex-shrink: 0; }
+  .chat-header-inner { padding: 13px 16px; display: flex; align-items: center; gap: 10px; }
+  .chat-avatar {
+    width: 34px; height: 34px;
+    background: linear-gradient(135deg, rgba(245,158,11,0.25), rgba(59,130,246,0.1));
+    border: 1px solid rgba(245,158,11,0.35);
+    border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.95rem; flex-shrink: 0;
+  }
+  .chat-header-info { flex: 1; min-width: 0; }
+  .chat-header-name { font-family: var(--font-mono); font-size: 0.8rem; color: var(--text); font-weight: 700; }
+  .chat-header-sub  { font-size: 0.67rem; color: var(--green); display: flex; align-items: center; gap: 4px; margin-top: 1px; }
+  .online-dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--green); box-shadow: 0 0 5px var(--green);
+    animation: pulse 2s infinite; display: inline-block;
+  }
+  .chat-model-badge {
+    font-size: 0.6rem; font-family: var(--font-mono);
+    background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.2);
+    color: var(--accent); padding: 3px 8px; border-radius: 20px; white-space: nowrap;
+  }
+
+  /* Messages scroll area */
+  .chat-messages {
+    flex: 1;
+    overflow-y: scroll;
+    overflow-x: hidden;
+    padding: 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    scroll-behavior: smooth;
+  }
+
+  /* Vertical scrollbar — always visible, styled */
+  .chat-messages::-webkit-scrollbar { width: 6px; }
+  .chat-messages::-webkit-scrollbar-track {
+    background: #0a0e1a;
+    border-radius: 10px;
+    margin: 4px 0;
+  }
+  .chat-messages::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #f59e0b, #3b82f6);
+    border-radius: 10px;
+    min-height: 30px;
+  }
+  .chat-messages::-webkit-scrollbar-thumb:hover { background: #f59e0b; }
+
+  /* Date divider */
+  .chat-divider {
+    text-align: center; font-size: 0.62rem; color: var(--muted);
+    font-family: var(--font-mono); padding: 4px 0; position: relative;
+  }
+  .chat-divider::before, .chat-divider::after {
+    content: ''; position: absolute; top: 50%; width: 26%; height: 1px; background: #1e2d45;
+  }
+  .chat-divider::before { left: 6px; }
+  .chat-divider::after  { right: 6px; }
+
+  /* Message rows */
+  .msg-row { display: flex; align-items: flex-end; gap: 7px; }
+  .msg-row.user { flex-direction: row-reverse; }
+
+  /* Per-message icon */
+  .msg-icon {
+    width: 26px; height: 26px; border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.75rem; flex-shrink: 0; margin-bottom: 2px;
+  }
+  .bot-icon  { background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.2); }
+  .user-icon { background: rgba(245,158,11,0.1);  border: 1px solid rgba(245,158,11,0.15); }
+
+  /* Bubbles */
+  .msg {
+    padding: 9px 12px; border-radius: 12px;
+    font-size: 0.8rem; line-height: 1.6;
+    max-width: 82%; white-space: pre-wrap; word-break: break-word;
+  }
+  .msg.bot {
+    background: #161e2e; border: 1px solid #1e2d45;
+    color: var(--text); border-bottom-left-radius: 3px;
+  }
+  .msg.user {
+    background: linear-gradient(135deg, rgba(245,158,11,0.18), rgba(245,158,11,0.08));
+    border: 1px solid rgba(245,158,11,0.25);
+    color: #fde68a; border-bottom-right-radius: 3px; text-align: right;
+  }
+  .msg.error {
+    background: rgba(239,68,68,0.07); border: 1px solid rgba(239,68,68,0.2);
+    color: #fca5a5; border-bottom-left-radius: 3px;
+  }
+  .msg strong { color: var(--accent); font-weight: 600; }
+  .msg em     { color: #94a3b8; font-style: italic; }
+
+  /* Timestamp */
+  .msg-time { font-size: 0.59rem; color: #2d3f58; margin-top: 3px; padding: 0 2px; }
+  .msg-row.user .msg-time { text-align: right; }
+
+  /* Typing dots */
+  .typing-bubble {
+    display: flex; align-items: center; gap: 4px;
+    padding: 11px 14px;
+    background: #161e2e; border: 1px solid #1e2d45;
+    border-radius: 12px; border-bottom-left-radius: 3px; width: fit-content;
+  }
+  .typing-dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--accent); animation: typingBounce 1.2s infinite;
+  }
+  .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+  .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes typingBounce {
+    0%,60%,100% { transform: translateY(0); opacity: 0.35; }
+    30% { transform: translateY(-5px); opacity: 1; }
+  }
+
+  /* Prediction card */
+  .pred-card {
+    background: linear-gradient(135deg, rgba(16,185,129,0.05), rgba(245,158,11,0.03));
+    border: 1px solid rgba(16,185,129,0.18); border-radius: 10px;
+    padding: 12px 14px; margin-top: 4px; position: relative; overflow: hidden;
+  }
+  .pred-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--green), var(--accent));
+  }
+  .pred-date-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 0.64rem; color: var(--muted);
+    background: rgba(255,255,255,0.03); border: 1px solid #1e2d45;
+    border-radius: 20px; padding: 2px 8px; margin-bottom: 8px;
+    font-family: var(--font-mono);
+  }
+  .pred-price {
+    font-family: var(--font-mono); font-size: 1.8rem; font-weight: 700;
+    color: var(--accent); line-height: 1; margin-bottom: 6px;
+  }
+  .pred-range-row { display: flex; gap: 6px; margin-bottom: 8px; }
+  .pred-range-pill {
+    font-size: 0.64rem; font-family: var(--font-mono);
+    background: rgba(255,255,255,0.03); border: 1px solid #1e2d45;
+    border-radius: 5px; padding: 2px 8px; color: var(--muted);
+  }
+  .pred-range-pill span { color: var(--text); }
+  .pred-change-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.04);
+  }
+  .pred-change { font-size: 0.75rem; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+  .pred-change.up   { color: var(--green); }
+  .pred-change.down { color: var(--red); }
+  .conf-badge {
+    font-size: 0.6rem; font-family: var(--font-mono);
+    padding: 2px 7px; border-radius: 20px; border: 1px solid;
+  }
+  .pred-footer {
+    font-size: 0.6rem; color: #2d3f58; font-family: var(--font-mono); margin-top: 6px;
+  }
+
+  /* Quick suggestions */
+  .quick-section {
+    padding: 8px 12px 6px; border-top: 1px solid #151f2e; flex-shrink: 0;
+  }
+  .quick-label {
+    font-size: 0.6rem; color: var(--muted); font-family: var(--font-mono);
+    text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px;
+  }
+  .quick-btns { display: flex; flex-wrap: wrap; gap: 5px; }
+  .quick-btn {
+    font-size: 0.66rem; padding: 4px 9px;
+    background: rgba(255,255,255,0.02); border: 1px solid #1e2d45;
+    border-radius: 20px; color: var(--muted); cursor: pointer;
+    transition: all 0.15s; font-family: var(--font-body); white-space: nowrap;
+  }
+  .quick-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(245,158,11,0.06); }
+
+  /* Input area */
+  .chat-input-area {
+    padding: 10px 12px 12px; border-top: 1px solid #1e2d45;
+    background: rgba(10,14,26,0.7); flex-shrink: 0;
+  }
+  .input-box {
+    display: flex; align-items: flex-end; gap: 7px;
+    background: #111827; border: 1px solid #1e2d45;
+    border-radius: 12px; padding: 7px 7px 7px 12px; transition: border-color 0.2s;
+  }
+  .input-box:focus-within { border-color: rgba(245,158,11,0.45); box-shadow: 0 0 0 3px rgba(245,158,11,0.05); }
+  textarea {
+    flex: 1; background: transparent; border: none; color: var(--text);
+    font-family: var(--font-body); font-size: 0.8rem;
+    padding: 3px 0; resize: none; height: 40px; outline: none; line-height: 1.5;
+  }
+  textarea::placeholder { color: #263348; }
+  .send-btn {
+    width: 34px; height: 34px;
+    background: rgba(245,158,11,0.2); border: 1px solid rgba(245,158,11,0.35);
+    border-radius: 9px; color: var(--accent); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; transition: all 0.15s; flex-shrink: 0;
+  }
+  .send-btn:hover { background: rgba(245,158,11,0.4); box-shadow: 0 0 10px rgba(245,158,11,0.2); }
+  .send-btn svg { width: 14px; height: 14px; }
+  .input-hint { font-size: 0.58rem; color: #1e2d45; text-align: center; margin-top: 6px; font-family: var(--font-mono); }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface); border: 1px solid var(--border);
+    padding: 10px 18px; border-radius: 8px;
+    font-size: 0.8rem; color: var(--text);
+    opacity: 0; transform: translateY(10px);
+    transition: all 0.3s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="loading-text">Loading TimesFM 2.5</div>
+  <div class="loading-sub" id="loadingSub">Connecting to backend...</div>
+</div>
+
+<!-- Header -->
+<header>
+  <div class="logo">OIL<span>CAST</span></div>
+  <div class="badge">TimesFM 2.5 · Walk-Forward</div>
+  <div style="margin-left:auto;display:flex;align-items:center;gap:12px;">
+    <span style="font-size:0.75rem;color:var(--muted)" id="lastDate">—</span>
+    <div class="status-dot" id="statusDot" style="background:var(--muted);box-shadow:none"></div>
+  </div>
+</header>
+
+<!-- Main -->
+<div class="main">
+
+  <!-- Left: Charts -->
+  <div class="charts-panel">
+
+    <!-- Metric cards -->
+    <div class="metrics-row" id="metricsRow">
+      <div class="metric-card">
+        <div class="metric-label">Latest Price</div>
+        <div class="metric-value" id="mLatest">—</div>
+        <div class="metric-sub" id="mLatestDate">Loading...</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Walk-Forward MAE</div>
+        <div class="metric-value" id="mMAE">—</div>
+        <div class="metric-sub">Avg daily error (USD)</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Directional Accuracy</div>
+        <div class="metric-value" id="mDirAcc">—</div>
+        <div class="metric-sub">Up/Down correct %</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">MAPE</div>
+        <div class="metric-value" id="mMAPE">—</div>
+        <div class="metric-sub">Mean Abs % Error</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">RMSE</div>
+        <div class="metric-value" id="mRMSE">—</div>
+        <div class="metric-sub">Root Mean Sq Error</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">MASE</div>
+        <div class="metric-value" id="mMASE">—</div>
+        <div class="metric-sub">&lt;1 beats naive baseline</div>
+      </div>
+    </div>
+
+    <!-- Chart 1: Actual vs Predicted (Backtest) -->
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Actual vs Predicted — Walk-Forward Backtest</div>
+          <div class="chart-subtitle">Each prediction uses all data up to that day</div>
+        </div>
+        <div class="controls">
+          <button class="btn btn-run" onclick="loadBacktest(60)">Run 60d</button>
+          <button class="btn" onclick="loadBacktest(30)">30d</button>
+        </div>
+      </div>
+      <div class="chart-wrap tall">
+        <canvas id="backtestChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Chart 2: Full view (Historical + Backtest + Forecast) -->
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Full View — Historical + Backtest + Future Forecast</div>
+          <div class="chart-subtitle">Complete picture with uncertainty band</div>
+        </div>
+        <div class="controls">
+          <button class="btn btn-run" onclick="loadForecast(60)">Forecast 60d</button>
+          <button class="btn" onclick="loadForecast(30)">30d</button>
+        </div>
+      </div>
+      <div class="chart-wrap tall">
+        <canvas id="fullChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Chart 3: Residuals -->
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Residuals — (Actual − Predicted)</div>
+          <div class="chart-subtitle">Green = under-predicted, Red = over-predicted</div>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="residualChart"></canvas>
+      </div>
+    </div>
+
+  </div><!-- /charts-panel -->
+
+  <!-- Right: Chat -->
+  <div class="chat-panel">
+
+    <div class="chat-header">
+      <div class="chat-header-inner">
+        <div class="chat-avatar">🛢️</div>
+        <div class="chat-header-info">
+          <div class="chat-header-name">OilCast AI</div>
+          <div class="chat-header-sub"><span class="online-dot"></span>Model active · Brent Crude</div>
+        </div>
+        <div class="chat-model-badge">TimesFM 2.5</div>
+      </div>
+    </div>
+
+    <div class="chat-messages" id="chatMessages">
+      <div class="chat-divider">Today</div>
+      <div class="msg-row bot">
+        <div class="msg-icon bot-icon">🤖</div>
+        <div>
+          <div class="msg bot">👋 Hi! I can predict <strong>Brent Crude Oil</strong> prices using TimesFM 2.5.
+
+Try asking:
+- <em>What will oil cost on 2026-06-01?</em>
+- <em>Predict price for next month</em>
+- <em>What is the price for May 2026?</em>
+- <em>What's the current price?</em></div>
+          <div class="msg-time" id="welcomeTime"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="quick-section">
+      <div class="quick-label">Quick ask</div>
+      <div class="quick-btns">
+        <button class="quick-btn" onclick="quickAsk('What is the current price?')">📌 Current</button>
+        <button class="quick-btn" onclick="quickAsk('Predict price for next week')">📅 Next week</button>
+        <button class="quick-btn" onclick="quickAsk('Predict price for next month')">🗓️ Next month</button>
+        <button class="quick-btn" onclick="quickAsk('Predict price for 2026-06-15')">Jun 15</button>
+        <button class="quick-btn" onclick="quickAsk('Predict price for 2026-07-01')">Jul 1</button>
+      </div>
+    </div>
+
+    <div class="chat-input-area">
+      <div class="input-box">
+        <textarea id="chatInput" placeholder="Ask about oil price predictions…" onkeydown="handleKey(event)"></textarea>
+        <button class="send-btn" onclick="sendChat()" title="Send">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"/>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+        </button>
+      </div>
+      <div class="input-hint">Enter to send · Shift+Enter for new line</div>
+    </div>
+
+  </div><!-- /chat-panel -->
+
+</div><!-- /main -->
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = "http://localhost:8000";
+
+// ── Chart instances ──
+let backtestChart = null;
+let fullChart     = null;
+let residualChart = null;
+
+// ── Chart defaults ──
+Chart.defaults.color = "#64748b";
+Chart.defaults.borderColor = "#1e2d45";
+Chart.defaults.font.family = "'DM Sans', sans-serif";
+
+// Set welcome timestamp
+document.getElementById("welcomeTime").textContent = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+
+// ────────────────────────────────────────────
+// INIT
+// ────────────────────────────────────────────
+async function init() {
+  setLoading("Checking model health...");
+  try {
+    const h = await fetchJSON(API + "/api/health");
+    if (!h.status) throw new Error("backend down");
+
+    setLoading("Loading historical data...");
+    await loadHistorical();
+
+    setLoading("Running walk-forward backtest...");
+    await loadBacktest(60);
+
+    setLoading("Generating future forecast...");
+    await loadForecast(60);
+
+    hideLoading();
+    setStatus(true);
+
+  } catch(e) {
+    document.getElementById("loadingSub").textContent = "❌ " + e.message;
+    document.getElementById("loadingSub").style.color = "#ef4444";
+    console.error(e);
+  }
+}
+
+// ────────────────────────────────────────────
+// HISTORICAL DATA
+// ────────────────────────────────────────────
+let histDates = [], histPrices = [];
+
+async function loadHistorical() {
+  const d = await fetchJSON(API + "/api/historical");
+  histDates  = d.dates;
+  histPrices = d.prices;
+
+  const last = histPrices[histPrices.length - 1];
+  document.getElementById("mLatest").textContent     = `$${last.toFixed(2)}`;
+  document.getElementById("mLatestDate").textContent = histDates[histDates.length - 1];
+  document.getElementById("lastDate").textContent    = histDates[histDates.length - 1];
+}
+
+// ────────────────────────────────────────────
+// BACKTEST CHART
+// ────────────────────────────────────────────
+let backtestData = null;
+
+async function loadBacktest(days) {
+  setLoading(`Running ${days}-day walk-forward validation...`);
+  const d = await fetchJSON(`${API}/api/backtest?days=${days}`);
+  backtestData = d;
+
+  // Update metrics
+  const m = d.metrics;
+  document.getElementById("mMAE").textContent    = `$${m.mae}`;
+  document.getElementById("mRMSE").textContent   = `$${m.rmse}`;
+  document.getElementById("mMAPE").textContent   = `${m.mape}%`;
+  document.getElementById("mMASE").textContent   = m.mase;
+  document.getElementById("mDirAcc").textContent = `${m.dir_acc}%`;
+  document.getElementById("mMAE").style.color    = m.mae < 5 ? "var(--green)" : m.mae < 10 ? "var(--accent)" : "var(--red)";
+  document.getElementById("mDirAcc").style.color = m.dir_acc >= 55 ? "var(--green)" : m.dir_acc >= 50 ? "var(--accent)" : "var(--red)";
+
+  // Draw chart
+  const ctx = document.getElementById("backtestChart").getContext("2d");
+  if (backtestChart) backtestChart.destroy();
+
+  backtestChart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: d.dates,
+      datasets: [
+        {
+          label: "Actual Price",
+          data: d.actual,
+          borderColor: "#3b82f6",
+          backgroundColor: "rgba(59,130,246,0.08)",
+          borderWidth: 2.5,
+          pointRadius: 0, tension: 0.3, fill: false,
+        },
+        {
+          label: `TimesFM 2.5 Predicted (MAE=$${m.mae})`,
+          data: d.predicted,
+          borderColor: "#f59e0b",
+          borderWidth: 2,
+          borderDash: [5, 3],
+          pointRadius: 0, tension: 0.3, fill: false,
+        },
+      ],
+    },
+    options: chartOpts("Price (USD/barrel)"),
+  });
+
+  // Draw residuals
+  drawResiduals(d);
+  hideLoading();
+}
+
+function drawResiduals(d) {
+  const ctx = document.getElementById("residualChart").getContext("2d");
+  if (residualChart) residualChart.destroy();
+
+  const colors = d.residuals.map(r => r >= 0 ? "rgba(16,185,129,0.7)" : "rgba(239,68,68,0.7)");
+  const mae = d.metrics.mae;
+
+  residualChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: d.dates,
+      datasets: [
+        {
+          label: "Residual (Actual − Predicted)",
+          data: d.residuals,
+          backgroundColor: colors,
+          borderWidth: 0,
+        },
+      ],
+    },
+    options: {
+      ...chartOpts("Error (USD)"),
+      plugins: {
+        ...chartOpts("").plugins,
+        annotation: {
+          annotations: {
+            maePos: {
+              type: "line", yMin: mae, yMax: mae,
+              borderColor: "#f59e0b", borderWidth: 1.5,
+              borderDash: [4, 3],
+              label: { content: `MAE $${mae}`, display: true, position: "end", color: "#f59e0b", font: {size: 10} }
+            },
+            maeNeg: {
+              type: "line", yMin: -mae, yMax: -mae,
+              borderColor: "#f59e0b", borderWidth: 1.5, borderDash: [4, 3],
+            },
+            zero: { type: "line", yMin: 0, yMax: 0, borderColor: "#64748b", borderWidth: 1 },
+          }
+        }
+      }
+    },
+  });
+}
+
+// ────────────────────────────────────────────
+// FULL CHART (Historical + Backtest + Forecast)
+// ────────────────────────────────────────────
+async function loadForecast(horizon) {
+  setLoading(`Generating ${horizon}-day future forecast...`);
+  const d = await fetchJSON(`${API}/api/forecast?horizon=${horizon}`);
+
+  const ctx = document.getElementById("fullChart").getContext("2d");
+  if (fullChart) fullChart.destroy();
+
+  const histLen = histDates.length;
+  const fcLen   = d.dates.length;
+
+  const histData = histPrices.map((v, i) => ({ x: histDates[i], y: v }));
+
+  let btActual = [], btPred = [], btDates = [];
+  if (backtestData) {
+    btDates  = backtestData.dates;
+    btActual = backtestData.actual;
+    btPred   = backtestData.predicted;
+  }
+
+  const futDates = d.dates;
+  const futPred  = d.predicted;
+  const futLower = d.lower_10pct;
+  const futUpper = d.upper_90pct;
+
+  const datasets = [
+    {
+      label: "Historical",
+      data: histDates.map((dt, i) => ({ x: dt, y: histPrices[i] })),
+      borderColor: "#3b82f6",
+      borderWidth: 2,
+      pointRadius: 0, tension: 0.3, fill: false,
+      order: 3,
+    },
+    {
+      label: `Predicted — Backtest (MAE=${ backtestData ? backtestData.metrics.mae : "?" })`,
+      data: btDates.map((dt, i) => ({ x: dt, y: btPred[i] })),
+      borderColor: "#ef4444",
+      borderWidth: 2,
+      borderDash: [5, 3],
+      pointRadius: 0, tension: 0.3, fill: false,
+      order: 2,
+    },
+    {
+      label: `Future Forecast (next ${horizon} days)`,
+      data: futDates.map((dt, i) => ({ x: dt, y: futPred[i] })),
+      borderColor: "#10b981",
+      borderWidth: 2.5,
+      borderDash: [6, 3],
+      pointRadius: 0, tension: 0.3, fill: false,
+      order: 1,
+    },
+    {
+      label: "Uncertainty Band (10–90%)",
+      data: futDates.map((dt, i) => ({ x: dt, y: futUpper[i] })),
+      borderColor: "transparent",
+      backgroundColor: "rgba(16,185,129,0.08)",
+      fill: "+1",
+      pointRadius: 0, tension: 0.3, order: 0,
+    },
+    {
+      label: "_lower",
+      data: futDates.map((dt, i) => ({ x: dt, y: futLower[i] })),
+      borderColor: "transparent",
+      backgroundColor: "rgba(16,185,129,0.08)",
+      fill: false,
+      pointRadius: 0, tension: 0.3, order: 0,
+    },
+  ];
+
+  fullChart = new Chart(ctx, {
+    type: "line",
+    data: { datasets },
+    options: {
+      ...chartOpts("Price (USD/barrel)"),
+      scales: {
+        x: {
+          type: "category",
+          ticks: { maxTicksLimit: 8, maxRotation: 30, color: "#64748b" },
+          grid: { color: "rgba(30,45,69,0.5)" },
+        },
+        y: {
+          ticks: { color: "#64748b", callback: v => `$${v}` },
+          grid: { color: "rgba(30,45,69,0.5)" },
+        },
+      },
+      plugins: {
+        ...chartOpts("").plugins,
+        legend: {
+          display: true,
+          labels: {
+            color: "#94a3b8", font: { size: 11 },
+            filter: item => item.text !== "_lower",
+          },
+        },
+      },
+    },
+  });
+
+  hideLoading();
+}
+
+// ────────────────────────────────────────────
+// CHART OPTIONS HELPER
+// ────────────────────────────────────────────
+function chartOpts(yLabel) {
+  return {
+    responsive: true, maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: "#111827",
+        borderColor: "#1e2d45", borderWidth: 1,
+        titleColor: "#94a3b8", bodyColor: "#e2e8f0",
+        callbacks: { label: ctx => ` ${ctx.dataset.label}: $${Number(ctx.raw?.y ?? ctx.raw).toFixed(2)}` },
+      },
+    },
+    scales: {
+      x: {
+        ticks: { maxTicksLimit: 8, maxRotation: 30, color: "#64748b" },
+        grid: { color: "rgba(30,45,69,0.5)" },
+      },
+      y: {
+        title: { display: !!yLabel, text: yLabel, color: "#64748b" },
+        ticks: { color: "#64748b", callback: v => `$${v}` },
+        grid: { color: "rgba(30,45,69,0.5)" },
+      },
+    },
+  };
+}
+
+// ────────────────────────────────────────────
+// CHAT — REDESIGNED HELPERS
+// ────────────────────────────────────────────
+function nowTime() {
+  return new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+}
+
+async function sendChat() {
+  const input = document.getElementById("chatInput");
+  const msg   = input.value.trim();
+  if (!msg) return;
+  input.value = "";
+
+  // User message
+  addUserMessage(msg);
+
+  // Typing indicator
+  addTypingIndicator();
+
+  try {
+    const res = await fetch(API + "/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: msg }),
+    });
+    const d = await res.json();
+
+    removeTypingIndicator();
+
+    if (d.type === "error") {
+      addBotMessage("❌ " + d.message, "error");
+    } else if (d.type === "prediction" && d.data) {
+      addPredictionCard(d.data, d.message);
+    } else {
+      addBotMessage(d.message);
+    }
+  } catch(e) {
+    removeTypingIndicator();
+    addBotMessage("❌ Connection error: " + e.message, "error");
+  }
+}
+
+function addUserMessage(text) {
+  const box = document.getElementById("chatMessages");
+  const row = document.createElement("div");
+  row.className = "msg-row user";
+  row.innerHTML = `
+    <div class="msg-icon user-icon">👤</div>
+    <div>
+      <div class="msg user">${escapeHtml(text)}</div>
+      <div class="msg-time">${nowTime()}</div>
+    </div>
+  `;
+  box.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+}
+
+function addBotMessage(text, type) {
+  const box = document.getElementById("chatMessages");
+  const row = document.createElement("div");
+  row.className = "msg-row bot";
+  const cls = type === "error" ? "error" : "bot";
+  const formatted = text
+    .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+    .replace(/_(.*?)_/g, "<em>$1</em>");
+  row.innerHTML = `
+    <div class="msg-icon bot-icon">🤖</div>
+    <div>
+      <div class="msg ${cls}">${formatted}</div>
+      <div class="msg-time">${nowTime()}</div>
+    </div>
+  `;
+  box.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+}
+
+function addTypingIndicator() {
+  const box = document.getElementById("chatMessages");
+  const row = document.createElement("div");
+  row.className = "msg-row bot";
+  row.id = "typingRow";
+  row.innerHTML = `
+    <div class="msg-icon bot-icon">🤖</div>
+    <div class="typing-bubble">
+      <div class="typing-dot"></div>
+      <div class="typing-dot"></div>
+      <div class="typing-dot"></div>
+    </div>
+  `;
+  box.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+}
+
+function removeTypingIndicator() {
+  const t = document.getElementById("typingRow");
+  if (t) t.remove();
+}
+
+function addPredictionCard(data, text) {
+  const box = document.getElementById("chatMessages");
+  const row = document.createElement("div");
+  row.className = "msg-row bot";
+
+  const changeClass = data.change_usd >= 0 ? "up" : "down";
+  const changeIcon  = data.change_usd >= 0 ? "▲" : "▼";
+
+  const confColors  = { HIGH:"#10b981", MEDIUM:"#f59e0b", LOW:"#f97316", "VERY LOW":"#ef4444" };
+  const confColor   = confColors[data.confidence] || "#64748b";
+  const confBg      = confColors[data.confidence]
+    ? confColors[data.confidence].replace("#", "rgba(") + ",0.1)".replace("rgba(","rgba(")
+    : "rgba(100,116,139,0.1)";
+
+  row.innerHTML = `
+    <div class="msg-icon bot-icon">🤖</div>
+    <div style="max-width:85%">
+      <div class="msg bot" style="padding:4px 6px 10px">
+        <div class="pred-card">
+          <div class="pred-date-badge">
+            📅 ${data.date} &nbsp;·&nbsp; ${data.days_ahead} business days ahead
+          </div>
+          <div class="pred-price">$${data.predicted.toFixed(2)}</div>
+          <div class="pred-range-row">
+            <div class="pred-range-pill">10% <span>$${data.lower_10pct.toFixed(2)}</span></div>
+            <div class="pred-range-pill">90% <span>$${data.upper_90pct.toFixed(2)}</span></div>
+          </div>
+          <div class="pred-change-row">
+            <div class="pred-change ${changeClass}">
+              ${changeIcon} ${data.change_usd >= 0 ? "+" : ""}$${data.change_usd.toFixed(2)}
+              &nbsp;(${data.change_pct >= 0 ? "+" : ""}${data.change_pct.toFixed(1)}%)
+            </div>
+            <div class="conf-badge" style="color:${confColor};border-color:${confColor};background:${confColor}18">
+              ${data.confidence}
+            </div>
+          </div>
+          <div class="pred-footer">vs $${data.last_known.price} on ${data.last_known.date}</div>
+        </div>
+      </div>
+      <div class="msg-time">${nowTime()}</div>
+    </div>
+  `;
+  box.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+}
+
+function escapeHtml(t) {
+  return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+// Keep old addMessage for compatibility (unused path safety)
+function addMessage(text, type, id) {
+  if (type === "user") { addUserMessage(text); return; }
+  addBotMessage(text, type);
+}
+function removeThinker() { removeTypingIndicator(); }
+
+function quickAsk(msg) {
+  document.getElementById("chatInput").value = msg;
+  sendChat();
+}
+
+function handleKey(e) {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
+}
+
+// ────────────────────────────────────────────
+// UTILS
+// ────────────────────────────────────────────
+async function fetchJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({ detail: r.statusText }));
+    throw new Error(err.detail || r.statusText);
+  }
+  return r.json();
+}
+
+function setLoading(msg) {
+  document.getElementById("loadingOverlay").style.display = "flex";
+  document.getElementById("loadingSub").textContent = msg;
+}
+function hideLoading() {
+  document.getElementById("loadingOverlay").style.display = "none";
+}
+function setStatus(ok) {
+  const d = document.getElementById("statusDot");
+  d.style.background  = ok ? "var(--green)" : "var(--red)";
+  d.style.boxShadow   = ok ? "0 0 8px var(--green)" : "0 0 8px var(--red)";
+}
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2500);
+}
+
+// Start
+init();
+</script>
+</body>
+</html>
